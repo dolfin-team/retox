@@ -1,0 +1,7 @@
+@prefix : <http://ex/> .
+@prefix math: <http://www.w3.org/2000/10/swap/math#> .
+@prefix time: <http://www.w3.org/2000/10/swap/time#> .
+# Clock rule, then a rule reading its head. The birth date is in the past, so
+# the result does not depend on the real clock.
+{ ?p :birth ?b . "" time:currentTime ?now . ?b math:lessThan ?now . } => { ?p a :Adult } .
+{ ?x a :Adult } => { ?x a :Voter } .

@@ -1,0 +1,3 @@
+@prefix : <http://e/> .
+:alice :age 15 ; :canVote false .
+:bob :age 30 .

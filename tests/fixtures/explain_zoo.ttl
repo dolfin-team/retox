@@ -1,0 +1,10 @@
+@prefix :     <http://zoo.example/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+# `:rex a :Animal` has three derivations: rdfs2 (domain), rdfs3 (range) and the
+# subClassOf closure (witness `:rex a :Dog`, a file fact, plus `:Dog rdfs:subClassOf :Animal`).
+:rex :owns :ball .
+:owns rdfs:domain :Animal .
+:ball :ownedBy :rex .
+:ownedBy rdfs:range :Animal .
+:rex a :Dog .
+:Dog rdfs:subClassOf :Animal .

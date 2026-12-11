@@ -1,0 +1,3 @@
+@prefix : <http://ex/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+:p :birth "2000-01-01T00:00:00Z"^^xsd:dateTime .

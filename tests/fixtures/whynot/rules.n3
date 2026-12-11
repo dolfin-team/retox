@@ -1,0 +1,5 @@
+@prefix : <http://e/> .
+@prefix math: <http://www.w3.org/2000/10/swap/math#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+{ ?x :age ?a . ?a math:greaterThan 18 } => { ?x :canVote "true"^^xsd:boolean } .
+{ ?x :member :club . ?x :paid "true"^^xsd:boolean } => { ?x :canVote "true"^^xsd:boolean } .

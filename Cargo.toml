@@ -1,0 +1,82 @@
+[package]
+name = "retox"
+version = "0.1.0"
+edition = "2024"
+description = "Forward-chaining N3 rule reasoner over RDF graphs, with stratification, proofs and SPARQL over the inferred dataset"
+license = "MIT"
+keywords = ["semantic-web", "rdf", "reasoner", "n3", "rules"]
+categories = ["science", "data-structures"]
+homepage = "https://www.dolfin.fr"
+repository = "https://github.com/dolfin-team/retox"
+readme = "README.md"
+
+[dependencies]
+# DAG-based subClassOf/subPropertyOf index, extracted so other crates can
+# reuse it without pulling in retox's engine/rules.
+rdfs-hierarchy = { version = "0.1.0" }
+# RDF 1.2 (triple terms, rdf:reifies) for rules over `rdf_version "1.2"` output.
+# `oxigraph/rdf-12` forwards to oxrdf, oxttl, oxrdfio and spareval.
+# In-memory `Store` only (model/oxigraph_dataset.rs): no RocksDB, builds on wasm32.
+# Behind `sparql`: the wasm client router (shape-validate) never queries.
+oxigraph = { version = "0.5.5", default-features = false, features = ["rdf-12"], optional = true }
+# RDF file parsing (engine/origin.rs, stratify_tbox); the crate oxigraph::io re-exports.
+oxrdfio = { version = "0.2.5", features = ["rdf-12"] }
+# oxrdf is re-exported by oxigraph, but useful to have explicitly
+oxrdf = { version = "0.3.3", features = ["rdf-12"] }
+# Temporal literal parsing/ordering for comparison builtins (math:greaterThan on
+# xsd:date / xsd:dateTime). Pinned to the version oxrdf 0.3.3 itself uses so the
+# Date/DateTime types stay identical; values are parsed from the literal lexical
+# form and never cross back into oxrdf, so no type unification is required.
+oxsdatatypes = "=0.2.2"
+# Physical-quantity units: dimension vectors + coefficient resolution for the
+# unit-aware `dq:` comparison builtins. Pure Rust, no oxrdf, so no type-unification
+# concern (values cross via lexical strings, same as oxsdatatypes above).
+dolfin-units = { version = "0.2.0", default-features = false }
+spargebra = { version = "0.4.5", features = ["sparql-12"], optional = true }
+spareval = { version = "0.2.4", features = ["sparql-12"], optional = true }
+thiserror = "2.0.18"
+smallvec = "1.11"
+rustc-hash = "2.1.1"   # Fast hashing for internal node IDs
+log = "0.4"
+env_logger = { version = "0.11.9", optional = true }
+lalrpop-util = "0.23.0"
+# CLI/REPL only (src/main.rs), behind `cli` so library users (and wasm32) skip them.
+clap = { version = "4.5.60", features = ["derive"], optional = true }
+rustyline = { version = "17.0.2", features = ["derive"], optional = true }
+# Proof serialization (`explain`; the CLI, Agrafe and MCP render proofs as
+# text / JSON). Same version as Cargo.lock.
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }
+
+[features]
+# `cli` builds the `retox` binary/REPL. Library users take
+# `default-features = false` (no clap/rustyline/env_logger; wasm32-clean).
+# `sparql`: SPARQL over ReasoningDataset + the oxigraph Store adapter. Library
+# users with default-features = false opt in (splash-reasoning, irukame tests);
+# the wasm client router (shape-validate, formol-web) does not.
+default = ["cli", "sparql"]
+cli = ["sparql", "dep:clap", "dep:rustyline", "dep:env_logger"]
+sparql = ["dep:oxigraph", "dep:spareval", "dep:spargebra"]
+
+[[bin]]
+name = "retox"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "triple_term_no_panic"
+required-features = ["sparql"]
+
+[[test]]
+name = "explain_cli"
+required-features = ["cli"]
+
+[[test]]
+name = "whynot_cli"
+required-features = ["cli"]
+
+[build-dependencies]
+lalrpop = "0.23.0"

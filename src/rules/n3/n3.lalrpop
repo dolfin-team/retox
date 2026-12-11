@@ -1,0 +1,232 @@
+use crate::rules::n3::ast::*;
+use crate::rules::n3::lexer::Token;
+
+grammar;
+
+extern {
+    type Location = usize;
+    type Error = String;
+
+    enum Token {
+        "IRI" => Token::Iri(<String>),
+        "PNAME" => Token::PrefixedName(<String>, <String>),
+        "VAR" => Token::Variable(<String>),
+        "STRING" => Token::StringLiteral(<String>),
+        "LANGTAG" => Token::LangTag(<String>),
+        "INTEGER" => Token::IntegerLiteral(<String>),
+        "DECIMAL" => Token::DecimalLiteral(<String>),
+        "^^" => Token::DoubleCaret,
+        "+" => Token::Plus,
+        "*" => Token::Star,
+        "|" => Token::Pipe,
+        "/" => Token::Slash,
+        "^" => Token::Caret,
+        "!" => Token::Bang,
+        "?" => Token::Question,
+        "." => Token::Dot,
+        ";" => Token::Semicolon,
+        "," => Token::Comma,
+        "a" => Token::A,
+        "{" => Token::LBrace,
+        "}" => Token::RBrace,
+        "(" => Token::LParen,
+        ")" => Token::RParen,
+        "=>" => Token::Implies,
+        "@prefix" => Token::Prefix,
+        "@base" => Token::Base,
+    }
+}
+
+// ========== Document ==========
+
+pub Document: Vec<N3Statement> = {
+    Statement* => <>.into_iter().flatten().collect(),
+};
+
+Statement: Vec<N3Statement> = {
+    Directive => vec![<>],
+    TriplesBlock => <>,
+    RuleStatement => vec![<>],
+};
+
+// ========== Directives ==========
+
+Directive: N3Statement = {
+    "@prefix" <p:"PNAME"> <i:"IRI"> "." => {
+        N3Statement::Prefix(p.0, i)
+    },
+    "@base" <i:"IRI"> "." => {
+        N3Statement::Base(i)
+    },
+};
+
+// ========== Rule ==========
+
+// Written over `Formula` (not raw braces) so the `{` shared with a
+// formula-subject triple stays LR(1): `=>` after the formula picks the rule.
+RuleStatement: N3Statement = {
+    <body:Formula> "=>" <head:Formula> "." => {
+        N3Statement::Rule(N3Rule { body, head })
+    },
+};
+
+// ========== Formula `{ … }` ==========
+
+Formula: Vec<N3Triple> = {
+    "{" <TriplePatterns> "}",
+};
+
+// `.`-separated triples; the last `.` is optional (`{ ?x a C }`).
+TriplePatterns: Vec<N3Triple> = {
+    => vec![],
+    TripleList,
+    <TripleList> ".",
+};
+
+TripleList: Vec<N3Triple> = {
+    FormulaTriple,
+    <mut acc:TripleList> "." <t:FormulaTriple> => {
+        acc.extend(t);
+        acc
+    },
+};
+
+FormulaTriple: Vec<N3Triple> = {
+    <s:Term> <po:PredicateObjectList> => {
+        let mut acc = Vec::new();
+        for (p, objects) in po {
+            for o in objects {
+                acc.push(N3Triple {
+                    subject: s.clone(),
+                    predicate: p.clone(),
+                    object: o,
+                });
+            }
+        }
+        acc
+    },
+};
+
+// ========== Top-level triples ==========
+
+TriplesBlock: Vec<N3Statement> = {
+    <s:Term> <po:PredicateObjectList> "." => {
+        let mut result = Vec::new();
+        for (p, objects) in po {
+            for o in objects {
+                result.push(N3Statement::Triple(N3Triple {
+                    subject: s.clone(),
+                    predicate: p.clone(),
+                    object: o,
+                }));
+            }
+        }
+        result
+    },
+};
+
+// ========== Predicate-object list (;-separated) ==========
+
+PredicateObjectList: Vec<(N3Term, Vec<N3Term>)> = {
+    <p:Verb> <o:ObjectList> => vec![(p, o)],
+    <mut list:PredicateObjectList> ";" <p:Verb> <o:ObjectList> => {
+        list.push((p, o));
+        list
+    },
+};
+
+// ========== Object list (,-separated) ==========
+
+ObjectList: Vec<N3Term> = {
+    <t:Term> => vec![t],
+    <mut list:ObjectList> "," <t:Term> => {
+        list.push(t);
+        list
+    },
+};
+
+// ========== Verb ==========
+
+// No Collection/Formula here: `(` in verb position is a grouped path, which
+// keeps the grammar LR(1). A path that is a single IRI/PNAME/`a` comes back as
+// that plain term.
+Verb: N3Term = {
+    <v:"VAR"> => N3Term::Variable(v),
+    <p:Path> => match p {
+        N3Path::Iri(t) => *t,
+        p => N3Term::Path(p),
+    },
+};
+
+// ========== Property path (SPARQL 1.1 §9) ==========
+
+Path: N3Path = {
+    <first:Seq> <rest:("|" <Seq>)*> => {
+        if rest.is_empty() { first } else { N3Path::Alt(std::iter::once(first).chain(rest).collect()) }
+    },
+};
+
+Seq: N3Path = {
+    <first:Elt> <rest:("/" <Elt>)*> => {
+        if rest.is_empty() { first } else { N3Path::Seq(std::iter::once(first).chain(rest).collect()) }
+    },
+};
+
+// `^` sits above the modifiers (as in SPARQL): `^p+` is `^(p+)`.
+Elt: N3Path = {
+    PathPrim,
+    <p:PathPrim> "+" => N3Path::OneOrMore(Box::new(p)),
+    <p:PathPrim> "*" => N3Path::ZeroOrMore(Box::new(p)),
+    <p:PathPrim> "?" => N3Path::ZeroOrOne(Box::new(p)),
+    "^" <e:Elt> => N3Path::Inverse(Box::new(e)),
+};
+
+PathPrim: N3Path = {
+    <i:PathIri> => N3Path::Iri(Box::new(i)),
+    "!" <n:NegPrim> => {
+        let (inv, fwd): (Vec<_>, Vec<_>) = n.into_iter().partition(|(inv, _)| *inv);
+        N3Path::NegSet {
+            fwd: fwd.into_iter().map(|(_, t)| t).collect(),
+            inv: inv.into_iter().map(|(_, t)| t).collect(),
+        }
+    },
+    "(" <Path> ")",
+};
+
+PathIri: N3Term = {
+    <i:"IRI"> => N3Term::Iri(i),
+    <p:"PNAME"> => N3Term::PrefixedName(p.0, p.1),
+    "a" => N3Term::Iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type".to_string()),
+};
+
+// `!p`, `!^p` or `!(p|^q|…)`; each atom is (inverse?, predicate).
+NegPrim: Vec<(bool, N3Term)> = {
+    NegAtom => vec![<>],
+    "(" <first:NegAtom> <rest:("|" <NegAtom>)*> ")" => std::iter::once(first).chain(rest).collect(),
+};
+
+NegAtom: (bool, N3Term) = {
+    PathIri => (false, <>),
+    "^" <PathIri> => (true, <>),
+};
+
+// ========== Single unified Term ==========
+
+Term: N3Term = {
+    <i:"IRI"> => N3Term::Iri(i),
+    <p:"PNAME"> => N3Term::PrefixedName(p.0, p.1),
+    <v:"VAR"> => N3Term::Variable(v),
+    <s:"STRING"> => N3Term::StringLiteral(s),
+    <s:"STRING"> <l:"LANGTAG"> => N3Term::LangLiteral(s, l),
+    <s:"STRING"> "^^" <dt:"IRI"> => N3Term::TypedLiteral(s, dt),
+    <s:"STRING"> "^^" <dt:"PNAME"> => N3Term::TypedLiteralPN(s, dt.0, dt.1),
+    <n:"INTEGER"> => N3Term::IntegerLiteral(n),
+    <n:"DECIMAL"> => N3Term::DecimalLiteral(n),
+    Collection,
+    <f:Formula> => N3Term::Formula(f),
+};
+
+// A parenthesised list literal `( t0 t1 … )` — n-ary builtin arg vector.
+Collection: N3Term = {
+    "(" <elems:Term*> ")" => N3Term::Collection(elems),
+};
