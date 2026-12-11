@@ -13,7 +13,7 @@ readme = "README.md"
 [dependencies]
 # DAG-based subClassOf/subPropertyOf index, extracted so other crates can
 # reuse it without pulling in retox's engine/rules.
-rdfs-hierarchy = { version = "0.1.0" }
+rdfs-hierarchy = { version = "0.2.0" }
 # RDF 1.2 (triple terms, rdf:reifies) for rules over `rdf_version "1.2"` output.
 # `oxigraph/rdf-12` forwards to oxrdf, oxttl, oxrdfio and spareval.
 # In-memory `Store` only (model/oxigraph_dataset.rs): no RocksDB, builds on wasm32.
