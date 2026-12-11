@@ -1,6 +1,6 @@
 [package]
 name = "retox"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Forward-chaining N3 rule reasoner over RDF graphs, with stratification, proofs and SPARQL over the inferred dataset"
 license = "MIT"
