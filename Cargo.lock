@@ -979,6 +979,7 @@ dependencies = [
  "lalrpop-util",
  "log",
  "oxigraph",
+ "oxiri",
  "oxrdf",
  "oxrdfio",
  "oxsdatatypes",

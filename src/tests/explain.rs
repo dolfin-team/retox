@@ -466,7 +466,7 @@ fn explain_subproperty_rule_not_firing_is_empty() {
 
 #[test]
 fn explain_subproperty_cycle_rule_derived_terminates() {
-  crate::tests::rules_test::property_paths::within_5s(|| {
+  crate::tests::within_5s(|| {
     let (_r, mut ds) =
       actors(":p rdfs:subPropertyOf :q . :q rdfs:subPropertyOf :p . :m :a :x . { ?m :a ?o } => { ?o :p ?m } .");
     for pred in ["q", "p"] {
@@ -481,7 +481,7 @@ fn explain_subproperty_cycle_rule_derived_terminates() {
 
 #[test]
 fn explain_subproperty_cycle_stored_terminates() {
-  crate::tests::rules_test::property_paths::within_5s(|| {
+  crate::tests::within_5s(|| {
     let (_r, mut ds) = actors(":p rdfs:subPropertyOf :q . :q rdfs:subPropertyOf :p . :a :p :b .");
     for pred in ["q", "p"] {
       let ps = ds.explain(&t("a", pred, "b"), |it| it.collect::<Vec<_>>()).unwrap();

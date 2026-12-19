@@ -1,0 +1,10 @@
+@prefix ex: <http://example.org/> .
+@rule uncle
+@if ?x ex:parent ?y, ?y ex:brother ?z
+@then ?x ex:uncle ?z
+
+@test uncle_basic
+@data ex:ann ex:parent ex:bob .
+@data ex:bob ex:brother ex:carl .
+@expect ex:ann ex:uncle ex:carl .
+@reject ex:bob ex:uncle ex:carl .

@@ -287,14 +287,42 @@ fn print_test_results(results: &[TestResult]) {
 
 fn run_test_rule(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
   if args.is_empty() {
-    eprintln!("Usage: retox test-rule <file.rules>");
+    eprintln!("Usage: retox test-rule <file.rules>...");
     std::process::exit(1);
   }
 
-  let path = &args[0];
+  // Every file is run; one that cannot be read or parsed counts as a failure
+  // and the others still run. Test names are `<file>::<test>`.
+  let mut results = Vec::new();
+  for path in args {
+    results.extend(test_rule_file(path));
+  }
+
+  print_test_results(&results);
+
+  let failed = results.iter().filter(|r| !r.passed).count();
+  if failed > 0 {
+    Err(Box::new(TestFailureError {
+      failed,
+      total: results.len(),
+    }))
+  } else {
+    Ok(())
+  }
+}
+
+/// The `@test` results of one rule file, or a single failed result when the
+/// file cannot be parsed.
+fn test_rule_file(path: &str) -> Vec<TestResult> {
   println!("=== Loading rule file: {} ===\n", path);
 
-  let rule_file = RuleFile::parse(path)?;
+  let rule_file = match RuleFile::parse(path) {
+    Ok(f) => f,
+    Err(e) => {
+      println!("  Cannot load: {e}\n");
+      return vec![TestResult::fail(&format!("{path}::<load>"), &e, std::time::Duration::ZERO)];
+    }
+  };
 
   println!(
     "Loaded {} rule(s), {} test(s)\n",
@@ -311,64 +339,47 @@ fn run_test_rule(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
   println!();
 
   if rule_file.tests.is_empty() {
-    println!("No tests defined in file.");
-    return Ok(());
+    println!("No tests defined in file.\n");
   }
 
-  let mut results = Vec::new();
+  rule_file
+    .tests
+    .iter()
+    .map(|test| {
+      run_single_test(&format!("{path}::{}", test.name), || {
+        // Build engine with all rules from file + RDFS base rules
+        let mut all_rules = rdfs_rules();
+        all_rules.extend(rule_file.rules.iter().cloned());
 
-  for test in &rule_file.tests {
-    let result = run_single_test(&format!("file::{}", test.name), || {
-      // Build engine with all rules from file + RDFS base rules
-      let mut all_rules = rdfs_rules();
-      all_rules.extend(rule_file.rules.iter().cloned());
+        let mut dataset = InMemoryDataset::new();
+        // Load test data
+        load_triples_to_dataset(&mut dataset, test.data.clone());
+        let engine = custom_reasoner(dataset, all_rules).map_err(|e| format!("Reasoning failed: {e}"))?;
 
-      let mut dataset = InMemoryDataset::new();
-      // Load test data
-      load_triples_to_dataset(&mut dataset, test.data.clone());
-      let engine = custom_reasoner(dataset, all_rules).unwrap();
-
-      // Check expected triples
-      for expected in &test.expect {
-        if let Ok(false) =
-          engine.contains(expected.clone().in_graph(GraphName::DefaultGraph).as_ref())
-        {
-          return Err(format!(
-            "Expected triple not found: {} {} {}",
-            expected.subject, expected.predicate, expected.object
-          ));
+        // Check expected triples
+        for expected in &test.expect {
+          if let Ok(false) = engine.contains(expected.clone().in_graph(GraphName::DefaultGraph).as_ref()) {
+            return Err(format!(
+              "Expected triple not found: {} {} {}",
+              expected.subject, expected.predicate, expected.object
+            ));
+          }
         }
-      }
 
-      // Check rejected triples
-      for rejected in &test.reject {
-        if let Ok(true) =
-          engine.contains(rejected.clone().in_graph(GraphName::DefaultGraph).as_ref())
-        {
-          return Err(format!(
-            "Unexpected triple found: {} {} {}",
-            rejected.subject, rejected.predicate, rejected.object
-          ));
+        // Check rejected triples
+        for rejected in &test.reject {
+          if let Ok(true) = engine.contains(rejected.clone().in_graph(GraphName::DefaultGraph).as_ref()) {
+            return Err(format!(
+              "Unexpected triple found: {} {} {}",
+              rejected.subject, rejected.predicate, rejected.object
+            ));
+          }
         }
-      }
 
-      Ok(())
-    });
-
-    results.push(result);
-  }
-
-  print_test_results(&results);
-
-  let failed = results.iter().filter(|r| !r.passed).count();
-  if failed > 0 {
-    Err(Box::new(TestFailureError {
-      failed,
-      total: results.len(),
-    }))
-  } else {
-    Ok(())
-  }
+        Ok(())
+      })
+    })
+    .collect()
 }
 
 // ─────────────────────────────────────────────

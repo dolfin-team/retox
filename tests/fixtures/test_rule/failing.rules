@@ -1,0 +1,10 @@
+@prefix ex: <http://example.org/> .
+@rule sibling
+@if ?x ex:parent ?p, ?y ex:parent ?p
+@then ?x ex:sibling ?y
+
+# Wrong on purpose: the rule does not derive ex:cousin.
+@test sibling_wrong_expectation
+@data ex:ann ex:parent ex:pat .
+@data ex:bob ex:parent ex:pat .
+@expect ex:ann ex:cousin ex:bob .

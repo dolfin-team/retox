@@ -268,7 +268,7 @@ src/
 ## Development
 
 ```sh
-cargo test --all-features                     # ~800 unit + integration tests
+cargo test --all-features                     # ~820 unit + integration tests (CI also runs the other feature sets)
 cargo run --example quickstart
 cargo build --no-default-features             # library-only / wasm-ready build
 RETOX_PROFILE=owl cargo run --release --example measure_materialize   # materialization benchmark

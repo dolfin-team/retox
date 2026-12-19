@@ -23,6 +23,9 @@ oxigraph = { version = "0.5.5", default-features = false, features = ["rdf-12"],
 oxrdfio = { version = "0.2.5", features = ["rdf-12"] }
 # oxrdf is re-exported by oxigraph, but useful to have explicitly
 oxrdf = { version = "0.3.3", features = ["rdf-12"] }
+# `@base` resolution of relative IRIs in N3 (rules/n3/loader.rs); the IRI
+# crate oxrdf itself uses.
+oxiri = "0.2.11"
 # Temporal literal parsing/ordering for comparison builtins (math:greaterThan on
 # xsd:date / xsd:dateTime). Pinned to the version oxrdf 0.3.3 itself uses so the
 # Date/DateTime types stay identical; values are parsed from the literal lexical
@@ -76,6 +79,10 @@ required-features = ["cli"]
 
 [[test]]
 name = "whynot_cli"
+required-features = ["cli"]
+
+[[test]]
+name = "test_rule_cli"
 required-features = ["cli"]
 
 [build-dependencies]

@@ -29,3 +29,14 @@ mod inconsistency;
 mod owl_lists;
 #[cfg(test)]
 mod remove_quad;
+
+/// Run `f` on a thread; fail instead of hanging when it loops. Shared here
+/// (not in `rules_test`, which needs `sparql`) so every feature set compiles.
+#[cfg(test)]
+pub(crate) fn within_5s<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+  let (tx, rx) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    let _ = tx.send(f());
+  });
+  rx.recv_timeout(std::time::Duration::from_secs(5)).expect("evaluation did not terminate within 5 s")
+}

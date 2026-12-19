@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
+use oxiri::Iri;
 use oxrdf::NamedNode;
 use oxrdf::{BlankNode, NamedOrBlankNode, Triple};
 
@@ -40,8 +41,15 @@ pub fn load_n3_rules_from_str(
   let mut facts = Vec::new();
   let mut rules = Vec::new();
   let mut rule_index = 0;
+  // Current `@base`: relative IRIs (`<x>`, `@prefix : <#>`, a later `@base`)
+  // resolve against it, as in Turtle. None until the first `@base`; a
+  // relative IRI then stays as written and fails IRI validation below.
+  let mut base: Option<Iri<String>> = None;
 
-  for stmt in doc {
+  for mut stmt in doc {
+    if let Some(b) = &base {
+      rebase_statement(&mut stmt, b)?;
+    }
     match stmt {
       N3Statement::Prefix(label, iri) => {
         prefixes.insert(label.clone(), iri.clone());
@@ -52,7 +60,9 @@ pub fn load_n3_rules_from_str(
         let rule = convert_rule(&name, &n3_rule, &prefixes)?;
         rules.push(rule);
       }
-      N3Statement::Base(_) => todo!(),
+      N3Statement::Base(iri) => {
+        base = Some(Iri::parse(iri.clone()).map_err(|e| format!("Invalid @base <{iri}>: {e}"))?);
+      }
       N3Statement::Triple(n3_triple) => {
         let triple = convert_triple(&n3_triple, &prefixes, &mut bnodes)?;
         facts.push(triple);
@@ -61,6 +71,55 @@ pub fn load_n3_rules_from_str(
   }
 
   Ok((rules, facts))
+}
+
+/// Resolves every IRI written in `stmt` (terms, typed-literal datatypes, path
+/// leaves, `@prefix` / `@base` targets) against `base`. Absolute IRIs are
+/// unchanged; prefixed names are left to the loader, whose prefixes are
+/// themselves already resolved.
+fn rebase_statement(stmt: &mut N3Statement, base: &Iri<String>) -> Result<(), Box<dyn std::error::Error>> {
+  match stmt {
+    N3Statement::Prefix(_, iri) | N3Statement::Base(iri) => rebase_iri(iri, base),
+    N3Statement::Triple(t) => rebase_triple(t, base),
+    N3Statement::Rule(r) => r.body.iter_mut().chain(r.head.iter_mut()).try_for_each(|t| rebase_triple(t, base)),
+  }
+}
+
+fn rebase_iri(iri: &mut String, base: &Iri<String>) -> Result<(), Box<dyn std::error::Error>> {
+  let resolved = base.resolve(iri).map_err(|e| format!("Cannot resolve <{iri}> against @base <{base}>: {e}"))?;
+  *iri = resolved.into_inner();
+  Ok(())
+}
+
+fn rebase_triple(t: &mut N3Triple, base: &Iri<String>) -> Result<(), Box<dyn std::error::Error>> {
+  rebase_term(&mut t.subject, base)?;
+  rebase_term(&mut t.predicate, base)?;
+  rebase_term(&mut t.object, base)
+}
+
+fn rebase_term(term: &mut N3Term, base: &Iri<String>) -> Result<(), Box<dyn std::error::Error>> {
+  match term {
+    N3Term::Iri(iri) | N3Term::TypedLiteral(_, iri) => rebase_iri(iri, base),
+    N3Term::Collection(items) => items.iter_mut().try_for_each(|t| rebase_term(t, base)),
+    N3Term::Formula(triples) => triples.iter_mut().try_for_each(|t| rebase_triple(t, base)),
+    N3Term::Path(path) => rebase_path(path, base),
+    N3Term::PrefixedName(..)
+    | N3Term::Variable(_)
+    | N3Term::StringLiteral(_)
+    | N3Term::LangLiteral(..)
+    | N3Term::TypedLiteralPN(..)
+    | N3Term::IntegerLiteral(_)
+    | N3Term::DecimalLiteral(_) => Ok(()),
+  }
+}
+
+fn rebase_path(path: &mut N3Path, base: &Iri<String>) -> Result<(), Box<dyn std::error::Error>> {
+  match path {
+    N3Path::Iri(t) => rebase_term(t, base),
+    N3Path::Inverse(p) | N3Path::OneOrMore(p) | N3Path::ZeroOrMore(p) | N3Path::ZeroOrOne(p) => rebase_path(p, base),
+    N3Path::Seq(ps) | N3Path::Alt(ps) => ps.iter_mut().try_for_each(|p| rebase_path(p, base)),
+    N3Path::NegSet { fwd, inv } => fwd.iter_mut().chain(inv.iter_mut()).try_for_each(|t| rebase_term(t, base)),
+  }
 }
 
 /// Variable-name prefix for a rule-scoped `_:label`. `-` can't appear in a lexed
@@ -538,5 +597,48 @@ mod tests {
       load_n3_rules_from_str(&format!("{P}{{ ?x :p _:y }} => {{ ?x :q 1 }} .")).unwrap();
     assert_eq!(rules.len(), 1);
     assert!(f.is_empty());
+  }
+
+  // ── @base ──────────────────────────────────────────────────────────
+
+  fn iri(s: &str) -> oxrdf::NamedNode {
+    oxrdf::NamedNode::new(s).unwrap()
+  }
+
+  #[test]
+  fn base_resolves_relative_iris_in_facts() {
+    let (_, f) = load_n3_rules_from_str("@base <http://ex/dir/> .\n<a> <p> <../b> .").unwrap();
+    assert_eq!(f, vec![Triple::new(iri("http://ex/dir/a"), iri("http://ex/dir/p"), iri("http://ex/b"))]);
+  }
+
+  #[test]
+  fn base_resolves_prefixes_datatypes_and_later_bases() {
+    let n3 = "@base <http://ex/> .\n@prefix : <ns#> .\n@base <sub/> .\n:a <p> \"1\"^^<dt> .";
+    let (_, f) = load_n3_rules_from_str(n3).unwrap();
+    assert_eq!(f[0].subject, iri("http://ex/ns#a").into());
+    assert_eq!(f[0].predicate, iri("http://ex/sub/p"));
+    assert_eq!(f[0].object, Term::from(oxrdf::Literal::new_typed_literal("1", iri("http://ex/sub/dt"))));
+  }
+
+  #[test]
+  fn base_resolves_iris_in_rules_formulas_and_paths() {
+    let n3 = "@base <http://ex/> .\n\
+      { ?x <p>+ ?y . ?_s log:notIncludes { ?y <q> <c> } } => { ?x <r> ?y } .";
+    let n3 = format!("@prefix log: <http://www.w3.org/2000/10/swap/log#> .\n{n3}");
+    let (rules, _) = load_n3_rules_from_str(&n3).unwrap();
+    let text = format!("{:?}", rules[0]);
+    for want in ["http://ex/p", "http://ex/q", "http://ex/c", "http://ex/r"] {
+      assert!(text.contains(want), "{want} missing from {text}");
+    }
+  }
+
+  #[test]
+  fn invalid_base_is_an_error_not_a_panic() {
+    assert!(load_n3_rules_from_str("@base <not an iri> .\n").is_err());
+  }
+
+  #[test]
+  fn relative_iri_without_base_is_an_error() {
+    assert!(load_n3_rules_from_str("<a> <p> <b> .").is_err());
   }
 }

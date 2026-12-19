@@ -4493,7 +4493,6 @@ mod log_term_equality {
 pub(crate) mod property_paths {
   use std::collections::HashSet;
   use std::sync::Arc;
-  use std::time::Duration;
 
   use oxrdf::{GraphName, Quad, Term, Triple};
 
@@ -4556,14 +4555,7 @@ pub(crate) mod property_paths {
     rows.iter().map(|r| r.iter().map(|s| s.to_string()).collect()).collect()
   }
 
-  /// Run `f` on a thread; fail instead of hanging when it loops.
-  pub(crate) fn within_5s<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-      let _ = tx.send(f());
-    });
-    rx.recv_timeout(Duration::from_secs(5)).expect("path evaluation did not terminate within 5 s")
-  }
+  pub(crate) use crate::tests::within_5s;
 
   #[test]
   fn plus_on_chain_has_no_zero_length() {

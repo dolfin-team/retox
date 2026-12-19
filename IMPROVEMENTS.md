@@ -6,23 +6,40 @@ use it (irukame, dolfin-shacl, radeau, rdfs-hierarchy). The baseline is healthy:
 
 ## P0: bugs
 
-1. **`@base` makes the N3 loader panic.** The arm `N3Statement::Base(_) => todo!()` in
+1. ✅ **Fixed:** relative IRIs are now resolved against `@base`, with tests in `loader.rs`.
+   **`@base` makes the N3 loader panic.** The arm `N3Statement::Base(_) => todo!()` in
    `src/rules/n3/loader.rs:55` is reached by any N3 input containing `@base`. A library must not
    panic on user input. The fix is to resolve relative IRIs against the base, or at least
    return an error. To reproduce: `retox explain f.n3 :a :p :b` with `@base <http://ex/> .` in `f.n3`.
-2. **`retox test-rule` ignores every file after the first.** clap accepts `<FILES>...`, but
+2. ✅ **Fixed:** every file is run, and a bad file is reported as a failure (`tests/test_rule_cli.rs`).
+   **`retox test-rule` ignores every file after the first.** clap accepts `<FILES>...`, but
    `run_test_rule` reads only `args[0]` (`src/main.rs:294`). It should loop over the files
    and aggregate the pass and fail counts.
 3. **The REPL help lists commands that do not exist.** `reason-verbose` (`rv`) and
    `rule remove <name>` appear in the help text (`src/main.rs:1744`, `:1761`) but have no
    handler. `test scenario` prints "not yet implemented". Either implement them
    (`ForwardChainEngine::remove_rule` already exists) or remove them from the help.
-4. **`custom_reasoner(...).unwrap()` in `test-rule`.** A rule file that fails stratification
+4. ✅ **Fixed** together with item 2.
+   **`custom_reasoner(...).unwrap()` in `test-rule`.** A rule file that fails stratification
    crashes the CLI instead of reporting the failure as a test error.
 
 ## P1: reliability and tooling
 
-5. **Add CI.** The repo has no `.github/workflows`. A minimal matrix would run:
+4b. **The CLI ignores prefixes declared in `.n3` files.** `load_inputs` in `src/main.rs`
+   collects prefixes only from RDF data files. With only `rules.n3`, the term `:b` cannot be
+   resolved, and the CLI answers "not derivable" when it should report an unknown prefix.
+   The CLI should merge the N3 prefixes, and an unknown prefix should be an error.
+
+5. ✅ **Partly done:** `.github/ci.yml` (move it to `.github/workflows/` to enable it) runs tests on all three feature sets,
+   clippy (deny-level lints only), the wasm32 builds and the quickstart example. The test
+   suite did not compile without `sparql`; that is fixed. Still to do:
+   - **`cargo fmt --check`.** The tree has about 940 rustfmt diffs across about 30 files,
+     and no rustfmt setting reproduces the current style. Run `cargo fmt` once in a
+     dedicated commit, then add the check to CI.
+   - **`clippy -D warnings`.** There are about 170 style warnings, 55 of them
+     `result_large_err`.
+
+   The original item: **Add CI.** The repo has no `.github/workflows`. A minimal matrix would run:
    - `cargo fmt --check`
    - `cargo clippy --all-targets --all-features -- -D warnings`
    - `cargo test --all-features`
