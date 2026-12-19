@@ -1,0 +1,9 @@
+@prefix ex: <http://example.org/> .
+@rule grandparent
+@if ?x ex:parent ?y, ?y ex:parent ?z
+@then ?x ex:grandparent ?z
+
+@test grandparent_basic
+@data ex:ann ex:parent ex:bob .
+@data ex:bob ex:parent ex:carl .
+@expect ex:ann ex:grandparent ex:carl .
